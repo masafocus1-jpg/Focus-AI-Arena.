@@ -1,39 +1,24 @@
-import { Color } from 'pixel_combats/basic';
+import { Color, IndexRange } from 'pixel_combats/basic';
 import {
-    Teams, Spawns, Ui, Chat, Timers, Players
+    Teams, Spawns, Ui, Chat, Timers,
+    Players, AreaService, AreaViewService
 } from 'pixel_combats/room';
 
-// ========== КОМАНДЫ ==========
+// FOCUS DOMINATION
 
-Teams.Add(
-    'Phantoms',
-    'ФАНТОМЫ',
-    new Color(0.65, 0.15, 1)
-);
+Teams.Add('Phantoms', 'ФАНТОМЫ', new Color(0.65, 0.15, 1));
+Teams.Add('Titans', 'ТИТАНЫ', new Color(1, 0.5, 0.05));
 
-Teams.Add(
-    'Titans',
-    'ТИТАНЫ',
-    new Color(1, 0.5, 0.05)
-);
+const teams = {
+    Phantoms: Teams.Get('Phantoms'),
+    Titans: Teams.Get('Titans')
+};
 
-const phantoms = Teams.Get('Phantoms');
-const titans = Teams.Get('Titans');
-
-phantoms.Spawns.SpawnPointsGroups.Add(1);
-titans.Spawns.SpawnPointsGroups.Add(2);
+teams.Phantoms.Spawns.SpawnPointsGroups.Add(1);
+teams.Titans.Spawns.SpawnPointsGroups.Add(2);
 
 Teams.OnRequestJoinTeam.Add((player, team) => {
-    if (!team.IsActive) return;
-
-    const other = team.Id === 'Phantoms'
-        ? titans : phantoms;
-
-    if (team.Count > other.Count) {
-        other.Add(player);
-    } else {
-        team.Add(player);
-    }
+    team.Add(player);
 });
 
 Teams.OnPlayerChangeTeam.Add(player => {
@@ -42,103 +27,27 @@ Teams.OnPlayerChangeTeam.Add(player => {
 
 Spawns.GetContext().RespawnTime.Value = 3;
 
-// ========== ИНТЕРФЕЙС ==========
-
 const ui = Ui.GetContext();
-const timer = Timers.GetContext().Get('focus_quiz');
+const timer = Timers.GetContext().Get('focus_domination');
 
 ui.MainTimerId.Value = timer.Id;
-ui.Hint.Value = 'FOCUS 2.0 | /quiz | /help';
 
-// ========== НАСТРОЙКИ ==========
+const TARGET = 150;
+const CAPTURE_TIME = 5;
 
-const TOTAL_ROUNDS = 10;
-const NORMAL_TIME = 25;
-const BLITZ_TIME = 12;
-const RESULT_TIME = 5;
-const TARGET_SCORE = 30;
+const colors = {
+    neutral: new Color(1, 1, 1),
+    Phantoms: new Color(0.65, 0.15, 1),
+    Titans: new Color(1, 0.5, 0.05)
+};
 
-// ========== ВОПРОСЫ ==========
-// Категория, вопрос, ответ, подсказка
+const points = {};
+const score = { Phantoms: 0, Titans: 0 };
 
-const questions = [
-    ['География', 'Столица России?', 'москва',
-        'Начинается на М'],
-    ['География', 'Столица Японии?', 'токио',
-        'Начинается на Т'],
-    ['География', 'Столица Франции?', 'париж',
-        'Город Эйфелевой башни'],
-    ['География', 'Самый большой океан?', 'тихий',
-        'Начинается на Т'],
-    ['Космос', 'Сколько планет в Солнечной системе?', '8',
-        'Больше семи'],
-    ['Космос', 'Красная планета?', 'марс',
-        'Четвёртая планета'],
-    ['Космос', 'Самая большая планета?', 'юпитер',
-        'Газовый гигант'],
-    ['Космос', 'Спутник Земли?', 'луна',
-        'Четыре буквы'],
-    ['Математика', '7 × 8?', '56', '50 + 6'],
-    ['Математика', '12 × 12?', '144', 'Квадрат числа 12'],
-    ['Математика', '100 / 4?', '25', 'Четверть сотни'],
-    ['Математика', '15 + 27?', '42', '40 + 2'],
-    ['Математика', '9 × 9?', '81', 'Больше 80'],
-    ['Логика', 'Сколько дней в неделе?', '7', 'После шести'],
-    ['Логика', 'Сколько часов в сутках?', '24', 'Больше 20'],
-    ['Логика', 'Сколько секунд в минуте?', '60', 'Шесть десятков'],
-    ['Язык', 'Сколько букв в русском алфавите?', '33',
-        'Три десятка и ещё три'],
-    ['География', 'Столица Италии?', 'рим', 'Три буквы'],
-    ['Космос', 'Какая звезда ближе всего к Земле?', 'солнце',
-        'Освещает Землю'],
-    ['Математика', 'Сколько сторон у шестиугольника?', '6',
-        'Название подсказывает'],
-    ['География', 'Столица Германии?', 'берлин',
-        'Начинается на Б'],
-    ['Математика', '8 × 8?', '64', 'Больше 60'],
-    ['Космос', 'Какая планета имеет кольца?', 'сатурн',
-        'Начинается на С'],
-    ['Язык', 'Антоним слова высокий?', 'низкий',
-        'Противоположность'],
-    ['География', 'Столица Китая?', 'пекин',
-        'Начинается на П'],
-    ['Логика', 'Сколько дней в високосном году?', '366',
-        'На один больше обычного'],
-    ['Математика', '5 × 5?', '25', 'Пять пятёрок'],
-    ['География', 'Столица Испании?', 'мадрид',
-        'Начинается на М'],
-    ['Космос', 'На какой планете мы живём?', 'земля',
-        'Третья от Солнца'],
-    ['Язык', 'Антоним слова день?', 'ночь',
-        'Наступает после вечера']
-];
+let active = true;
 
-// ========== СОСТОЯНИЕ МАТЧА ==========
-
-let playing = false;
-let phase = 'idle';
-let round = 0;
-let deck = [];
-let current = null;
-
-let score = { Phantoms: 0, Titans: 0 };
-let answered = {};
-let votes = {};
-let stats = {};
-let hintUsed = false;
-let multiplier = 1;
-
-function shuffle(array) {
-    const a = array.slice();
-
-    for (let i = a.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const temp = a[i];
-        a[i] = a[j];
-        a[j] = temp;
-    }
-
-    return a;
+function show(text) {
+    ui.Hint.Value = text;
 }
 
 function scoreboard() {
@@ -146,253 +55,179 @@ function scoreboard() {
         ' : ' + score.Titans + ' Титаны';
 }
 
-function show(text) {
-    ui.Hint.Value = text;
+function paint(point) {
+    point.view.Color = colors[point.owner || 'neutral'];
+    point.view.Enable = true;
 }
 
-function getPlayerStats(id, name) {
-    if (!stats[id]) {
-        stats[id] = {
-            name: name,
-            points: 0,
-            correct: 0,
-            streak: 0,
-            bestStreak: 0
-        };
-    }
+function placePoint(name, player) {
+    const pos = player.PositionIndex;
 
-    return stats[id];
-}
+    const area = AreaService.Get('focus_point_' + name);
 
-// ========== НОВЫЙ РАУНД ==========
-
-function nextRound() {
-    round++;
-
-    if (round > TOTAL_ROUNDS) {
-        finishGame();
-        return;
-    }
-
-    current = deck[round - 1];
-    answered = {};
-    votes = {};
-    hintUsed = false;
-    phase = 'question';
-
-    let duration = NORMAL_TIME;
-    let type = 'ОБЫЧНЫЙ';
-
-    multiplier = 1;
-
-    if (round % 3 === 0) {
-        duration = BLITZ_TIME;
-        type = 'БЛИЦ';
-    }
-
-    if (round % 5 === 0) {
-        multiplier = 3;
-        type = 'СУПЕРРАУНД';
-    }
-
-    show(
-        type + ' | ' + round + '/' + TOTAL_ROUNDS +
-        ' | ' + current[0] +
-        ' | ' + current[1] +
-        ' | /a ответ | ' + scoreboard()
+    const range = new IndexRange(
+        pos.x - 3, pos.y - 1, pos.z - 3,
+        pos.x + 4, pos.y + 3, pos.z + 4
     );
 
-    timer.Restart(duration);
+    if (area.Ranges.Count > 0) area.Ranges.Clear();
+
+    area.Ranges.Add(range);
+
+    const view = AreaViewService.GetContext()
+        .Get('focus_view_' + name);
+
+    view.Area = area;
+
+    points[name] = {
+        area: area,
+        view: view,
+        owner: null,
+        candidate: null,
+        progress: 0
+    };
+
+    paint(points[name]);
+    show('Точка ' + name.toUpperCase() + ' установлена!');
 }
 
-// ========== КОНЕЦ РАУНДА ==========
+function inside(area, pos) {
+    const ranges = area.Ranges.All;
 
-function endRound() {
-    if (phase !== 'question') return;
+    for (const range of ranges) {
+        const s = range.Start;
+        const e = range.End;
 
-    phase = 'result';
+        if (
+            pos.x >= s.x && pos.x < e.x &&
+            pos.y >= s.y && pos.y < e.y &&
+            pos.z >= s.z && pos.z < e.z
+        ) return true;
+    }
 
-    show(
-        'Ответ: ' + current[2] +
-        ' | ' + scoreboard()
-    );
-
-    timer.Restart(RESULT_TIME);
+    return false;
 }
 
-// ========== КОНЕЦ МАТЧА ==========
+function tick() {
+    if (!active) return;
 
-function finishGame() {
-    playing = false;
-    phase = 'idle';
-    timer.Stop();
+    const players = Players.All;
 
-    let winner = 'НИЧЬЯ';
+    for (const name in points) {
+        const p = points[name];
 
-    if (score.Phantoms > score.Titans) {
-        winner = 'ПОБЕДИЛИ ФАНТОМЫ';
-    }
+        let purple = 0;
+        let orange = 0;
 
-    if (score.Titans > score.Phantoms) {
-        winner = 'ПОБЕДИЛИ ТИТАНЫ';
-    }
+        for (const player of players) {
+            if (!player.IsAlive || !player.Spawns.IsSpawned)
+                continue;
 
-    let bestName = 'нет';
-    let bestPoints = 0;
+            if (!inside(p.area, player.PositionIndex))
+                continue;
 
-    for (const id in stats) {
-        if (stats[id].points > bestPoints) {
-            bestPoints = stats[id].points;
-            bestName = stats[id].name;
+            if (!player.Team) continue;
+
+            if (player.Team.Id === 'Phantoms') purple++;
+            if (player.Team.Id === 'Titans') orange++;
+        }
+
+        let candidate = null;
+
+        if (purple > 0 && orange === 0)
+            candidate = 'Phantoms';
+
+        if (orange > 0 && purple === 0)
+            candidate = 'Titans';
+
+        if (!candidate || candidate === p.owner) {
+            p.progress = 0;
+            p.candidate = null;
+        } else {
+            if (p.candidate !== candidate) {
+                p.candidate = candidate;
+                p.progress = 0;
+            }
+
+            p.progress++;
+
+            if (p.progress >= CAPTURE_TIME) {
+                p.owner = candidate;
+                p.progress = 0;
+                p.candidate = null;
+
+                paint(p);
+
+                show(
+                    'Точка ' + name.toUpperCase() +
+                    ' захвачена! ' + scoreboard()
+                );
+            }
+        }
+
+        if (p.owner && !(purple > 0 && orange > 0)) {
+            score[p.owner]++;
         }
     }
 
-    show(
-        winner + ' | ' + scoreboard() +
-        ' | MVP: ' + bestName +
-        ' (' + bestPoints + ' очк.)' +
-        ' | Новый матч: /quiz'
-    );
-}
+    if (score.Phantoms >= TARGET ||
+        score.Titans >= TARGET) {
 
-// ========== ЗАПУСК ==========
+        active = false;
+        timer.Stop();
 
-function startGame() {
-    if (playing) return;
+        const winner = score.Phantoms >= TARGET
+            ? 'ФАНТОМЫ'
+            : 'ТИТАНЫ';
 
-    playing = true;
-    round = 0;
-    score = { Phantoms: 0, Titans: 0 };
-    stats = {};
-    deck = shuffle(questions);
-
-    nextRound();
-}
-
-// ========== ТАЙМЕР ==========
-
-Timers.GetContext().OnTimer.Add(t => {
-    if (t.Id !== 'focus_quiz' || !playing) return;
-
-    if (phase === 'question') {
-        endRound();
-    } else if (phase === 'result') {
-        nextRound();
+        show('ПОБЕДА: ' + winner + ' | ' + scoreboard());
     }
-});
+}
 
-// ========== ЧАТ ==========
+timer.OnTimer.Add(tick);
 
 Chat.OnMessage.Add(message => {
     if (!message.Text || message.Sender === 0) return;
 
-    const msg = message.Text.trim().toLowerCase();
-    const id = String(message.Sender);
-
     const player = Players.GetByRoomId(message.Sender);
     if (!player) return;
 
-    const team = message.TeamId;
-    const validTeam =
-        team === 'Phantoms' || team === 'Titans';
+    const cmd = message.Text.trim().toLowerCase();
 
-    if (msg === '/help') {
-        show(
-            '/quiz — старт | /a ответ | /hint — подсказка' +
-            ' | /stats — статистика | /skip — голос за пропуск'
-        );
+    if (cmd === '/help') {
+        show('/point a|b|c — зоны | /score | /restart');
         return;
     }
 
-    if (msg === '/quiz') {
-        if (validTeam) startGame();
-        return;
-    }
-
-    if (msg === '/score') {
+    if (cmd === '/score') {
         show(scoreboard());
         return;
     }
 
-    if (msg === '/stats') {
-        const s = getPlayerStats(id, player.NickName);
+    const match = cmd.match(/^\/point ([abc])$/);
 
-        show(
-            s.name + ' | Очки: ' + s.points +
-            ' | Верно: ' + s.correct +
-            ' | Серия: ' + s.streak +
-            ' | Рекорд серии: ' + s.bestStreak
-        );
+    if (match) {
+        placePoint(match[1], player);
         return;
     }
 
-    if (!playing || phase !== 'question' || !validTeam)
-        return;
+    if (cmd === '/restart') {
+        score.Phantoms = 0;
+        score.Titans = 0;
 
-    // Подсказка один раз за раунд
+        for (const name in points) {
+            const p = points[name];
+            p.owner = null;
+            p.candidate = null;
+            p.progress = 0;
+            paint(p);
+        }
 
-    if (msg === '/hint') {
-        if (hintUsed) return;
-        hintUsed = true;
-
-        show(
-            'ПОДСКАЗКА: ' + current[3] +
-            ' | ' + current[1]
-                .replace(/[а-яёa-z0-9]/gi, '_') +
-            ' | ' + scoreboard()
-        );
-        return;
-    }
-
-    // Голосование за пропуск
-
-    if (msg === '/skip') {
-        votes[id] = true;
-
-        const count = Object.keys(votes).length;
-        const needed = Math.max(
-            1,
-            Math.ceil((phantoms.Count + titans.Count) / 2)
-        );
-
-        show('Пропуск: ' + count + '/' + needed);
-
-        if (count >= needed) endRound();
-        return;
-    }
-
-    // Проверка ответа
-
-    if (!msg.startsWith('/a ')) return;
-    if (answered[id]) return;
-
-    answered[id] = true;
-
-    const answer = msg.slice(3).trim();
-    const s = getPlayerStats(id, player.NickName);
-
-    if (answer !== current[2]) {
-        s.streak = 0;
-        return;
-    }
-
-    s.correct++;
-    s.streak++;
-    s.bestStreak = Math.max(s.bestStreak, s.streak);
-
-    const bonus = s.streak >= 3 ? 2 : 1;
-    const points = multiplier * bonus;
-
-    s.points += points;
-    score[team] += points;
-
-    show(
-        'ВЕРНО! +' + points +
-        ' | Серия: ' + s.streak +
-        ' | ' + scoreboard()
-    );
-
-    if (score[team] >= TARGET_SCORE) {
-        finishGame();
+        active = true;
+        timer.RestartLoop(1);
+        show('Новый матч! ' + scoreboard());
     }
 });
+
+show('FOCUS DOMINATION | /help | /point a');
+timer.RestartLoop(1);
